@@ -1,0 +1,1075 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#14110d">
+<title>Cible sonore</title>
+<style>
+:root{color-scheme:dark;--bg:#14110d;--panel:#1f1913;--card:#2a221a;--line:#43372b;--ink:#f4ede3;--mute:#bcae9b;--acc:#e3a43b;--hot:#e5533d}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.1;margin:0}
+button,select,input{font:inherit;color:inherit}
+button{min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button.pri{background:var(--acc);border-color:var(--acc);color:#1b1309;font-weight:700}
+button.on{background:#4d3b20;border-color:var(--acc)}
+button:disabled{opacity:.45}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mute{color:var(--mute);font-size:14px}
+canvas{display:block;width:100%;touch-action:none;background:#000;border-radius:10px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:24px;color:var(--acc)}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+nav button{min-height:40px;padding:6px 10px;font-size:14px}
+nav button.cur{background:var(--acc);color:#1b1309;border-color:var(--acc);font-weight:700}
+#status{position:sticky;top:0;z-index:5;padding:10px 14px;background:#3a2c18;color:#ffe2b0;font-weight:600;min-height:44px}
+main{max-width:920px;margin:0 auto;padding:14px 12px 60px}
+section{display:none}section.cur{display:block}
+section>h2{font-size:28px;margin:6px 0 10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin:12px 0}
+.card h3{font-size:18px;margin-bottom:8px}
+</style>
+<header>
+  <h1>Cible sonore</h1>
+  <nav id="nav">
+    <button data-v="source">1 · Source</button>
+    <button data-v="cadre">2 · Cadrage</button>
+    <button data-v="zones">3 · Zones</button>
+    <button data-v="tir">4 · Tir</button>
+    <button data-v="scores">5 · Scores</button>
+  </nav>
+</header>
+<div id="status" role="status">Choisissez la caméra ou une vidéo.</div>
+
+<main>
+
+<section id="v-source">
+  <h2>Source d'image</h2>
+  <div class="card">
+    <h3>Caméra du téléphone (au pas de tir)</h3>
+    <p class="mute">Posez le téléphone sur un trépied, à côté de l'archer, tourné vers la cible.</p>
+    <button class="pri" id="bCam">Utiliser la caméra</button>
+    <p class="mute" id="camWarn" hidden></p>
+  </div>
+  <div class="card">
+    <h3>Analyser une vidéo filmée</h3>
+    <p class="mute">Filmez une volée depuis le trépied avec l'appareil photo du téléphone, puis chargez la vidéo ici. Pratique pour faire des essais.</p>
+    <input type="file" id="file" accept="video/*">
+  </div>
+  <div class="card" id="savedInfo" hidden>
+    <h3>Réglages retrouvés</h3>
+    <p class="mute">Le cadrage et les zones de la dernière fois sont enregistrés. Si le trépied est au même endroit avec le même zoom, vous pouvez aller directement au tir.</p>
+  </div>
+</section>
+
+<style>
+#zoomBox label{display:block;font-weight:600;margin-bottom:4px}
+input[type=range]{width:100%;min-height:44px;accent-color:var(--acc)}
+</style>
+<section id="v-cadre">
+  <h2>Cadrage</h2>
+  <p class="mute">Zoomez jusqu'à ce que le sanglier remplisse presque l'image. Puis tracez du doigt un rectangle autour de la bête, avec un peu de sol autour pour voir les flèches ratées.</p>
+  <p id="portraitWarn" class="card" hidden>Le téléphone est en vertical : tournez-le à l'horizontale, le sanglier occupera bien plus de place dans l'image.</p>
+  <div class="card" id="zoomBox" hidden>
+    <label for="camSel">Caméra</label>
+    <select id="camSel" style="width:100%;min-height:44px;margin-bottom:6px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px"></select>
+    <p class="mute" id="camInfo" style="margin:0 0 10px"></p>
+    <label for="zoom" id="zoomLab">Zoom de la caméra <span id="zoomV"></span></label>
+    <input type="range" id="zoom" min="1" max="10" step="0.1" value="1">
+    <label class="row mute"><input type="checkbox" id="lock"> Bloquer mise au point et exposition (si le téléphone le permet)</label>
+  </div>
+  <canvas id="cvCadre" height="300"></canvas>
+  <div class="row" style="margin-top:10px">
+    <button id="bRoiAll">Tout l'image</button>
+    <button class="pri" id="bRoiOk">Valider le cadrage</button>
+  </div>
+</section>
+
+<style>
+#tools button{flex:1 1 40%}
+#zHelp{min-height:24px;margin:8px 0}
+.leg{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+</style>
+<section id="v-zones">
+  <h2>Zones de la cible</h2>
+  <p class="mute">Tracez chaque zone sur la photo. Le corps et la zone vitale : touchez le contour point par point, puis « Fermer la forme ». Les cercles : touchez le centre, puis le bord.</p>
+  <div class="row" id="tools">
+    <button data-t="body"><span class="leg" style="background:#ffffff"></span>Corps (5)</button>
+    <button data-t="vital"><span class="leg" style="background:#ffd23f"></span>Zone vitale (8)</button>
+    <button data-t="c10"><span class="leg" style="background:#ff9a2e"></span>Cercle (10)</button>
+    <button data-t="c11"><span class="leg" style="background:#ff4d3d"></span>Petit cercle (11)</button>
+  </div>
+  <p id="zHelp" class="mute">Choisissez une zone à tracer.</p>
+  <canvas id="cvZones" height="300"></canvas>
+  <div class="row" style="margin-top:10px">
+    <button id="bPtUndo">Annuler le point</button>
+    <button id="bPolyClose">Fermer la forme</button>
+    <button id="bZoneClear">Effacer cette zone</button>
+    <button id="bZonePhoto">Reprendre la photo</button>
+    <button class="pri" id="bZonesOk">Terminé, passer au tir</button>
+  </div>
+</section>
+
+<style>
+#bFire{font-size:26px;min-height:80px;width:100%;margin:10px 0}
+#ctl button{flex:1 1 30%}
+#sel{display:none;margin:8px 0;padding:10px;border:1px solid var(--acc);border-radius:10px;background:#2f2416}
+#sel.on{display:block}
+#heard{min-height:22px}
+.score{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:12px 0}
+.score div{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.score b{display:block;font-size:34px;line-height:1.05;color:var(--acc)}
+.score span{font-size:13px;color:var(--mute)}
+#chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+#chips span{padding:6px 10px;border-radius:20px;background:var(--card);border:1px solid var(--line);font-weight:600}
+#vidBar{margin:8px 0}
+#hist{margin:0;padding-left:20px}
+details summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.set label{display:block;margin:10px 0 2px;font-weight:600}
+.set .row label{margin:0;font-weight:400}
+</style>
+<section id="v-tir">
+  <h2>Tir</h2>
+  <div class="row" id="vidBar" hidden>
+    <button id="bPlay">Lecture</button>
+    <button id="bSpeed">Vitesse ×1</button>
+    <input type="range" id="seek" min="0" max="1000" value="0" style="flex:1 1 200px" aria-label="Position dans la vidéo">
+  </div>
+  <canvas id="cvTir" height="300"></canvas>
+  <div id="sel">
+    <div id="selTxt"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="bSelMove">Déplacer</button>
+      <button id="bSelDel">Supprimer</button>
+      <button id="bSelClose">Fermer</button>
+    </div>
+  </div>
+  <button class="pri" id="bFire">Tir</button>
+  <div class="row" id="ctl">
+    <button id="bVoice">Voix : non</button>
+    <button id="bUndo">Annuler la dernière</button>
+    <button id="bMiss">Raté (0)</button>
+    <button id="bVolley">Nouvelle volée</button>
+    <button id="bPartie">Nouvelle partie</button>
+    <button id="bSheet">Feuille de scores</button>
+  </div>
+  <p id="heard" class="mute"></p>
+
+  <div class="score">
+    <div><b id="sVolley">0</b><span>volée <span id="sVolleyN">1</span></span></div>
+    <div><b id="sTotal">0</b><span>partie <span id="sPartieN">1</span></span></div>
+    <div><b id="sAvg">–</b><span>moyenne par flèche</span></div>
+  </div>
+  <div id="chips"></div>
+
+  <details class="card">
+    <summary>Outils de correction</summary>
+    <p class="mute">Pour toucher une flèche mal placée : touchez son rond sur l'image, puis « Déplacer » ou « Supprimer ».</p>
+    <div class="row">
+      <button id="bAdd">Placer une flèche à la main</button>
+      <button id="bRef">Nouvelle image de référence</button>
+    </div>
+  </details>
+
+  <details class="card" id="helpBtns">
+    <summary>À quoi servent les boutons</summary>
+    <ul class="mute" style="padding-left:18px;margin:0">
+      <li><b>Tir</b> : à toucher (ou dire « Tir ») pour chaque flèche tirée, avant ou juste après le tir. La page trouve la flèche, joue le son et compte les points.</li>
+      <li><b>Voix</b> : allume ou éteint l'écoute. Allumée, il suffit de dire « Tir ». Elle s'allume d'elle-même en arrivant ici.</li>
+      <li><b>Annuler la dernière</b> : retire la dernière flèche comptée (si la page s'est trompée).</li>
+      <li><b>Raté (0)</b> : compte une flèche qui n'a pas touché la bête.</li>
+      <li><b>Nouvelle volée</b> : à toucher quand on est allé chercher les flèches. La volée est rangée dans la feuille de scores.</li>
+      <li><b>Nouvelle partie</b> : range la volée en cours et commence une nouvelle partie.</li>
+      <li><b>Feuille de scores</b> : toutes les volées et parties du jour, avec le nombre de 11, 10, 8 et 5.</li>
+      <li><b>Placer une flèche à la main</b> : si la caméra a manqué une flèche, touchez ce bouton puis l'endroit de la flèche sur l'image.</li>
+      <li><b>Nouvelle image de référence</b> : si la lumière a beaucoup changé, ou si quelqu'un est resté devant la cible au départ.</li>
+    </ul>
+  </details>
+
+  <details class="card set">
+    <summary>Réglages</summary>
+    <label class="row"><input type="checkbox" id="optAuto"> Détection continue, sans commande (pratique pour les vidéos d'essai)</label>
+    <label class="row"><input type="checkbox" id="optZones"> Afficher les zones sur l'image</label>
+    <label class="row"><input type="checkbox" id="optDebug"> Afficher ce que la détection voit</label>
+    <label class="row"><input type="checkbox" id="optSay"> Annoncer les points à voix haute</label>
+    <label for="optSens">Sensibilité : <span id="sensV"></span></label>
+    <input type="range" id="optSens" min="1" max="10" step="1">
+    <label for="optTime">Attente maximale après « Tir » : <span id="timeV"></span> s</label>
+    <input type="range" id="optTime" min="10" max="90" step="5">
+    <p class="mute" id="offTxt"></p>
+    <button id="bOffReset">Remettre le calage à zéro</button>
+    <h3 style="margin-top:16px">Sons</h3>
+    <p class="mute">Par défaut, la page joue des sons de synthèse : cri pour la zone vitale, grognement pour le corps. Vous pouvez choisir vos propres fichiers (MP3, WAV…).</p>
+    <div id="sounds"></div>
+    <h3 style="margin-top:16px">Pédale ou télécommande</h3>
+    <p class="mute">Une pédale ou une télécommande de présentation Bluetooth est vue comme un clavier : flèche droite, flèche bas, Page suivante, Espace ou Entrée = « Tir » ; flèche gauche, flèche haut ou Page précédente = « Nouvelle volée ».</p>
+  </details>
+
+  <details class="card">
+    <summary>Commandes vocales</summary>
+    <p class="mute">« Tir » (ou « Top ») : compte la flèche qui vient d'être tirée, ou celle qui va l'être. « Annule » : retire la dernière. « Raté » : compte 0. « Nouvelle volée » : range la volée et repart à zéro. « Nouvelle partie » : commence une nouvelle partie. « Score » : annonce les totaux. « Stop » : arrête l'attente. Le mot « Flèche » n'est volontairement pas utilisé, puisqu'il sert à aller chercher les flèches.</p>
+  </details>
+</section>
+
+<style>
+.sheet{margin:10px 0 18px}
+.sheet table{width:100%;border-collapse:collapse;font-size:14px}
+.sheet th,.sheet td{padding:7px 4px;border-bottom:1px solid var(--line);text-align:center;white-space:nowrap}
+.sheet td.det{text-align:left;white-space:normal;min-width:120px}
+.sheet tfoot td{font-weight:700;border-top:2px solid var(--acc)}
+.sheet tr.now td{color:var(--acc)}
+.dayhead{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;justify-content:space-between}
+.counts{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.counts span{padding:6px 10px;border-radius:20px;background:var(--card);border:1px solid var(--line);font-weight:600}
+</style>
+<section id="v-scores">
+  <h2>Feuille de scores</h2>
+  <div class="row">
+    <button id="bPartie2">Nouvelle partie</button>
+    <button id="bCopy">Copier la feuille</button>
+    <button id="bNewSession">Effacer tout l'historique</button>
+  </div>
+  <div id="sheets"></div>
+</section>
+
+</main>
+
+<style>
+#dlg{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;padding:16px;z-index:20}
+#dlg.on{display:flex}
+#dlg>div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;max-width:440px;width:100%}
+#dlgTxt{margin:0 0 14px}
+</style>
+<div id="dlg" role="dialog" aria-modal="true"><div><p id="dlgTxt"></p><div class="row"><button class="pri" id="dlgOk">OK</button><button id="dlgNo">Annuler</button></div></div></div>
+
+<video id="vid" playsinline muted hidden></video>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const KEY='cibleSonore.v1';
+const PTS=[11,10,8,5,0];
+const PCOL={11:'#ff4d3d',10:'#ff9a2e',8:'#ffd23f',5:'#9fd3ff',0:'#bbbbbb'};
+const ZCOL={body:'#ffffff',vital:'#ffd23f',c10:'#ff9a2e',c11:'#ff4d3d'};
+const WORD={11:'Onze',10:'Dix',8:'Huit',5:'Cinq',0:'Raté'};
+const SNAME={11:'Petit cercle (11)',10:'Cercle (10)',8:'Zone vitale (8)',5:'Corps (5)',0:'Raté (0)'};
+
+/* ---------- état enregistré ---------- */
+const DEF_SET={sens:5,timeout:30,say:true,showZones:true,auto:false,debug:false,zoom:null,lock:false,maxProc:800};
+const S={roi:null,zones:{body:[],vital:[],c10:null,c11:null,asp:1},off:{x:0,y:0},corr:[],set:{...DEF_SET},hist:[],cur:[],days:[]};
+try{
+  const d=JSON.parse(localStorage.getItem(KEY)||'null');
+  if(d){
+    if(d.roi)S.roi=d.roi;
+    S.zones=Object.assign(S.zones,d.zones||{});
+    if(d.off)S.off=d.off;
+    if(Array.isArray(d.corr))S.corr=d.corr;
+    S.set=Object.assign({...DEF_SET},d.set||{});
+    if(Array.isArray(d.hist))S.hist=d.hist;
+    if(Array.isArray(d.cur))S.cur=d.cur;
+    if(Array.isArray(d.days))S.days=d.days;
+  }
+}catch(e){}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function dayKey(t){const d=t?new Date(t):new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+/* anciennes volées (version précédente) rangées par jour */
+if(S.hist.length){for(const v of S.hist){const k=dayKey(v.t);let d=S.days.find(x=>x.date===k);if(!d){d={date:k,parties:[{volees:[]}]};S.days.push(d)}d.parties[d.parties.length-1].volees.push(v)}S.hist=[];S.days.sort((a,b)=>a.date<b.date?-1:1);save()}
+function curDay(){let d=S.days[S.days.length-1];if(!d||d.date!==dayKey()){d={date:dayKey(),parties:[{volees:[]}]};S.days.push(d)}if(!d.parties.length)d.parties.push({volees:[]});return d}
+function curPartie(){const d=curDay();return d.parties[d.parties.length-1]}
+
+/* ---------- état du moment ---------- */
+const R={src:null,stream:null,track:null,view:'source',arrows:S.cur.slice(),nextN:1,pendingN:null,
+  ref:null,refM:null,prev:null,prevM:null,stable:0,state:'idle',watchStart:0,cand:null,
+  PW:0,PH:0,mask:null,tmp:null,blobs:[],sel:-1,mode:null,timer:null,listening:false,speaking:false,wake:null,
+  tool:null,poly:[],circ:null,zoneImg:null,drag:null};
+R.nextN=R.arrows.reduce((m,a)=>Math.max(m,a.n),0)+1;
+
+const vid=$('vid');
+const pc=document.createElement('canvas');
+const pctx=pc.getContext('2d',{willReadFrequently:true});
+
+function status(t){$('status').textContent=t}
+function soft(t){if(performance.now()>(R.hold||0))status(t)}
+function clamp(v){return Math.max(0,Math.min(1,v))}
+
+/* ---------- boîte de dialogue ---------- */
+function ask(text,okLabel='OK',noLabel='Annuler'){
+  return new Promise(res=>{
+    $('dlgTxt').textContent=text;$('dlgOk').textContent=okLabel;
+    $('dlgNo').textContent=noLabel;$('dlgNo').hidden=!noLabel;
+    $('dlg').classList.add('on');$('dlgOk').focus();
+    const end=v=>{$('dlg').classList.remove('on');$('dlgOk').onclick=$('dlgNo').onclick=null;res(v)};
+    $('dlgOk').onclick=()=>end(true);$('dlgNo').onclick=()=>end(false);
+  });
+}
+function info(text){return ask(text,'OK','')}
+
+/* ---------- navigation ---------- */
+function go(v){
+  if(v==='scores'){renderSheets()}
+  if((v==='cadre'||v==='zones'||v==='tir')&&!vid.videoWidth){info("Choisissez d'abord la caméra ou une vidéo.");v='source'}
+  if(v==='tir'&&!S.roi){S.roi={x:0,y:0,w:1,h:1}}
+  R.view=v;
+  for(const s of document.querySelectorAll('main>section'))s.classList.toggle('cur',s.id==='v-'+v);
+  for(const b of document.querySelectorAll('#nav button'))b.classList.toggle('cur',b.dataset.v===v);
+  clearInterval(R.timer);R.timer=null;
+  if(v==='cadre'){sizeCanvas($('cvCadre'),vid.videoWidth,vid.videoHeight);status('Zoomez, puis tracez un rectangle autour du sanglier.')}
+  if(v==='zones'){freezeZones();status('Tracez les zones de la cible.')}
+  if(v==='tir'){enterTir()}
+  if(v==='source'){$('savedInfo').hidden=!(S.roi&&S.zones.vital.length>2)}
+  window.scrollTo(0,0);
+}
+for(const b of document.querySelectorAll('#nav button'))b.onclick=()=>go(b.dataset.v);
+
+function roiPx(){const r=S.roi||{x:0,y:0,w:1,h:1};return{sx:r.x*vid.videoWidth,sy:r.y*vid.videoHeight,sw:Math.max(8,r.w*vid.videoWidth),sh:Math.max(8,r.h*vid.videoHeight)}}
+function sizeCanvas(cv,w,h){
+  const dpr=Math.min(2,window.devicePixelRatio||1);
+  let cw=cv.parentElement.clientWidth;const maxH=window.innerHeight*0.62;
+  let ch=cw*h/w;if(ch>maxH){ch=maxH;cw=ch*w/h}
+  cv.style.width=cw+'px';cv.style.height=ch+'px';cv.style.margin='0 auto';
+  cv.width=Math.round(cw*dpr);cv.height=Math.round(ch*dpr);
+}
+function evPos(cv,e){const r=cv.getBoundingClientRect();return[clamp((e.clientX-r.left)/r.width),clamp((e.clientY-r.top)/r.height)]}
+
+/* ---------- source : caméra ou vidéo ---------- */
+function stopSrc(){
+  if(R.stream){for(const t of R.stream.getTracks())t.stop();R.stream=null;R.track=null}
+  vid.pause();R.ref=null;R.prev=null;
+}
+if(!window.isSecureContext||!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+  $('camWarn').hidden=false;
+  $('camWarn').textContent="La caméra n'est pas accessible ici. Ouvrez cette page dans Chrome depuis une adresse qui commence par https:// (voir le mode d'emploi). Le mode vidéo, lui, fonctionne partout.";
+}
+async function openCam(devId){
+  stopSrc();
+  const base={width:{ideal:3840},height:{ideal:2160},frameRate:{ideal:30}};
+  let s;
+  if(devId){try{s=await navigator.mediaDevices.getUserMedia({audio:false,video:{...base,deviceId:{exact:devId}}})}catch(e){s=null}}
+  if(!s)s=await navigator.mediaDevices.getUserMedia({audio:false,video:{...base,facingMode:{ideal:'environment'}}});
+  R.stream=s;R.track=s.getVideoTracks()[0];
+  vid.srcObject=s;vid.muted=true;await vid.play();
+  R.src='cam';
+}
+async function listCams(){
+  try{
+    const devs=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+    const cur=R.track&&R.track.getSettings?R.track.getSettings().deviceId:'';
+    const sel=$('camSel');sel.innerHTML='';
+    devs.forEach((d,i)=>{const o=document.createElement('option');o.value=d.deviceId;o.textContent=(d.label||('Caméra '+(i+1)))+(d.deviceId===cur?' (en cours)':'');if(d.deviceId===cur)o.selected=true;sel.appendChild(o)});
+  }catch(e){}
+}
+function camInfo(){
+  const caps=R.track&&R.track.getCapabilities?R.track.getCapabilities():{};
+  let t='Image : '+vid.videoWidth+' × '+vid.videoHeight+' pixels';
+  if(caps.zoom)t+=' · zoom de ×'+(+caps.zoom.min).toFixed(1)+' à ×'+(+caps.zoom.max).toFixed(1);
+  $('camInfo').textContent=t;
+  $('portraitWarn').hidden=!(vid.videoHeight>vid.videoWidth);
+}
+$('bCam').onclick=async()=>{
+  audio();
+  try{
+    await openCam(S.set.camId);
+    $('vidBar').hidden=true;S.set.auto=false;save();
+    await listCams();setupZoom();camInfo();
+    if(S.set.lock){$('lock').checked=true;lockCam(true)}
+    go('cadre');
+  }catch(e){info("Impossible d'ouvrir la caméra ("+(e.name||'')+" "+(e.message||'')+"). Vérifiez que Chrome a le droit d'utiliser la caméra, et que l'adresse commence par https://.")}
+};
+$('camSel').onchange=async e=>{
+  try{
+    S.set.camId=e.target.value;S.set.zoom=null;save();
+    await openCam(S.set.camId);await listCams();setupZoom();camInfo();
+    sizeCanvas(cvC,vid.videoWidth,vid.videoHeight);R.ref=null;
+    status('Caméra changée. Vérifiez le zoom et le cadrage.');
+  }catch(err){info("Impossible d'ouvrir cette caméra.")}
+};
+$('file').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  audio();stopSrc();vid.srcObject=null;
+  vid.src=URL.createObjectURL(f);vid.muted=true;vid.loop=false;
+  R.src='file';$('zoomBox').hidden=true;$('portraitWarn').hidden=true;$('vidBar').hidden=false;
+  vid.onloadeddata=()=>{vid.onloadeddata=null;vid.pause();S.set.auto=true;save();go('cadre')};
+  vid.load();
+};
+
+function setupZoom(){
+  const caps=R.track&&R.track.getCapabilities?R.track.getCapabilities():{};
+  $('zoomBox').hidden=false;
+  $('zoomLab').hidden=!caps.zoom;$('zoom').hidden=!caps.zoom;
+  if(caps.zoom){
+    const z=$('zoom');z.min=caps.zoom.min;z.max=caps.zoom.max;z.step=caps.zoom.step||0.1;
+    const cur=S.set.zoom!=null?S.set.zoom:(R.track.getSettings().zoom||caps.zoom.min);
+    z.value=cur;applyZoom(cur);
+  }
+}
+async function applyZoom(v){
+  try{await R.track.applyConstraints({advanced:[{zoom:+v}]});S.set.zoom=+v;save();$('zoomV').textContent='×'+(+v).toFixed(1)}catch(e){}
+}
+$('zoom').oninput=e=>applyZoom(e.target.value);
+async function lockCam(on){
+  const t=R.track;if(!t||!t.getCapabilities)return;
+  const caps=t.getCapabilities(),st=t.getSettings(),adv={};
+  if(on){
+    if((caps.focusMode||[]).includes('manual')&&st.focusDistance!=null){adv.focusMode='manual';adv.focusDistance=st.focusDistance}
+    if((caps.exposureMode||[]).includes('manual')&&st.exposureTime!=null){adv.exposureMode='manual';adv.exposureTime=st.exposureTime}
+    if((caps.whiteBalanceMode||[]).includes('manual')&&st.colorTemperature!=null){adv.whiteBalanceMode='manual';adv.colorTemperature=st.colorTemperature}
+  }else{
+    for(const k of['focusMode','exposureMode','whiteBalanceMode'])if((caps[k]||[]).includes('continuous'))adv[k]='continuous';
+  }
+  if(!Object.keys(adv).length){status("Ce téléphone ne permet pas de bloquer ces réglages depuis une page web.");return}
+  try{await t.applyConstraints({advanced:[adv]});status(on?'Mise au point et exposition bloquées.':'Réglages automatiques rétablis.')}
+  catch(e){status("Ce téléphone ne permet pas de bloquer ces réglages depuis une page web.")}
+}
+$('lock').onchange=e=>{S.set.lock=e.target.checked;save();lockCam(e.target.checked)};
+
+/* ---------- cadrage ---------- */
+const cvC=$('cvCadre');
+cvC.onpointerdown=e=>{cvC.setPointerCapture(e.pointerId);R.drag={a:evPos(cvC,e),b:evPos(cvC,e)}};
+cvC.onpointermove=e=>{if(R.drag)R.drag.b=evPos(cvC,e)};
+cvC.onpointerup=e=>{
+  if(!R.drag)return;const[a,b]=[R.drag.a,R.drag.b];R.drag=null;
+  const x=Math.min(a[0],b[0]),y=Math.min(a[1],b[1]),w=Math.abs(a[0]-b[0]),h=Math.abs(a[1]-b[1]);
+  if(w>0.03&&h>0.03){S.roi={x,y,w,h};R.ref=null;save();status('Cadrage noté. Validez quand il vous convient.')}
+};
+$('bRoiAll').onclick=()=>{S.roi={x:0,y:0,w:1,h:1};R.ref=null;save()};
+$('bRoiOk').onclick=()=>{if(!S.roi)S.roi={x:0,y:0,w:1,h:1};save();go(S.zones.vital.length>2?'tir':'zones')};
+function drawCadre(){
+  if(Math.abs(cvC.width/cvC.height-vid.videoWidth/vid.videoHeight)>0.05){sizeCanvas(cvC,vid.videoWidth,vid.videoHeight);if(R.src==='cam')camInfo()}
+  const c=cvC.getContext('2d'),W=cvC.width,H=cvC.height;
+  c.drawImage(vid,0,0,W,H);
+  let r=S.roi;if(R.drag){const[a,b]=[R.drag.a,R.drag.b];r={x:Math.min(a[0],b[0]),y:Math.min(a[1],b[1]),w:Math.abs(a[0]-b[0]),h:Math.abs(a[1]-b[1])}}
+  if(r){
+    c.fillStyle='rgba(0,0,0,.45)';
+    c.fillRect(0,0,W,r.y*H);c.fillRect(0,(r.y+r.h)*H,W,H);c.fillRect(0,r.y*H,r.x*W,r.h*H);c.fillRect((r.x+r.w)*W,r.y*H,W,r.h*H);
+    c.strokeStyle='#e3a43b';c.lineWidth=3;c.strokeRect(r.x*W,r.y*H,r.w*W,r.h*H);
+  }
+}
+
+/* ---------- zones ---------- */
+const cvZ=$('cvZones');
+const TOOLHELP={body:"Corps : touchez le contour de la bête point par point (une douzaine suffit), puis « Fermer la forme ».",
+  vital:"Zone vitale : touchez son contour point par point, puis « Fermer la forme ».",
+  c10:"Cercle 10 : touchez le centre, puis un point du bord.",c11:"Petit cercle 11 : touchez le centre, puis un point du bord."};
+function freezeZones(){
+  const{sx,sy,sw,sh}=roiPx();
+  const k=Math.min(1,1400/Math.max(sw,sh));
+  const img=document.createElement('canvas');img.width=Math.round(sw*k);img.height=Math.round(sh*k);
+  img.getContext('2d').drawImage(vid,sx,sy,sw,sh,0,0,img.width,img.height);
+  R.zoneImg=img;S.zones.asp=sh/sw;save();
+  sizeCanvas(cvZ,sw,sh);drawZonesView();
+}
+for(const b of document.querySelectorAll('#tools button'))b.onclick=()=>{
+  R.tool=b.dataset.t;R.poly=[];R.circ=null;
+  for(const x of document.querySelectorAll('#tools button'))x.classList.toggle('on',x===b);
+  $('zHelp').textContent=TOOLHELP[R.tool];drawZonesView();
+};
+cvZ.onpointerdown=e=>{
+  if(!R.tool){status("Choisissez d'abord une zone à tracer.");return}
+  const p=evPos(cvZ,e);
+  if(R.tool==='body'||R.tool==='vital'){R.poly.push(p)}
+  else{
+    if(!R.circ){R.circ={x:p[0],y:p[1]}}
+    else{const a=S.zones.asp;const r=Math.hypot(p[0]-R.circ.x,(p[1]-R.circ.y)*a);S.zones[R.tool]={x:R.circ.x,y:R.circ.y,r};R.circ=null;save();status('Cercle enregistré.')}
+  }
+  drawZonesView();
+};
+$('bPtUndo').onclick=()=>{R.poly.pop();R.circ=null;drawZonesView()};
+$('bPolyClose').onclick=()=>{
+  if(!(R.tool==='body'||R.tool==='vital'))return;
+  if(R.poly.length<3){status('Il faut au moins 3 points.');return}
+  S.zones[R.tool]=R.poly.slice();R.poly=[];save();status('Forme enregistrée.');drawZonesView();
+};
+$('bZoneClear').onclick=()=>{if(!R.tool)return;S.zones[R.tool]=(R.tool==='body'||R.tool==='vital')?[]:null;R.poly=[];R.circ=null;save();drawZonesView()};
+$('bZonePhoto').onclick=()=>freezeZones();
+$('bZonesOk').onclick=()=>{
+  if(S.zones.vital.length<3){info("Tracez au moins la zone vitale.");return}
+  if(S.zones.body.length<3)info("Le corps n'est pas tracé : toute flèche hors de la zone vitale comptera 5 points, même à côté de la bête.");
+  go('tir');
+};
+function drawZoneShapes(c,W,H,lw){
+  const z=S.zones;c.lineWidth=lw;
+  const poly=(pts,col,dash)=>{if(pts.length<2)return;c.setLineDash(dash||[]);c.strokeStyle=col;c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p[0]*W,p[1]*H):c.moveTo(p[0]*W,p[1]*H));c.closePath();c.stroke();c.setLineDash([])};
+  const circ=(o,col)=>{if(!o)return;c.strokeStyle=col;c.beginPath();c.arc(o.x*W,o.y*H,o.r*W,0,7);c.stroke()};
+  poly(z.body,ZCOL.body,[8,6]);poly(z.vital,ZCOL.vital);circ(z.c10,ZCOL.c10);circ(z.c11,ZCOL.c11);
+}
+function drawZonesView(){
+  const c=cvZ.getContext('2d'),W=cvZ.width,H=cvZ.height;
+  if(R.zoneImg)c.drawImage(R.zoneImg,0,0,W,H);else{c.fillStyle='#000';c.fillRect(0,0,W,H)}
+  drawZoneShapes(c,W,H,3);
+  c.fillStyle=R.tool?ZCOL[R.tool]:'#fff';c.strokeStyle=c.fillStyle;c.lineWidth=2;
+  if(R.poly.length){c.beginPath();R.poly.forEach((p,i)=>i?c.lineTo(p[0]*W,p[1]*H):c.moveTo(p[0]*W,p[1]*H));c.stroke();for(const p of R.poly){c.beginPath();c.arc(p[0]*W,p[1]*H,5,0,7);c.fill()}}
+  if(R.circ){c.beginPath();c.arc(R.circ.x*W,R.circ.y*H,6,0,7);c.fill()}
+}
+
+/* ---------- calcul des points ---------- */
+function inPoly(pts,x,y){let c=false;for(let i=0,j=pts.length-1;i<pts.length;j=i++){const a=pts[i],b=pts[j];if(((a[1]>y)!==(b[1]>y))&&(x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0]))c=!c}return c}
+function inCirc(o,x,y){return!!o&&Math.hypot(x-o.x,(y-o.y)*S.zones.asp)<=o.r}
+function score(x,y){
+  const z=S.zones;
+  if(inCirc(z.c11,x,y))return 11;
+  if(inCirc(z.c10,x,y))return 10;
+  if(z.vital.length>2&&inPoly(z.vital,x,y))return 8;
+  if(z.body.length>2)return inPoly(z.body,x,y)?5:0;
+  return 5;
+}
+
+/* ---------- traitement d'image ---------- */
+function setupProc(){
+  const{sw,sh}=roiPx();const k=Math.min(1,S.set.maxProc/Math.max(sw,sh));
+  R.PW=Math.max(16,Math.round(sw*k));R.PH=Math.max(16,Math.round(sh*k));
+  pc.width=R.PW;pc.height=R.PH;
+  R.mask=new Uint8Array(R.PW*R.PH);R.tmp=new Uint8Array(R.PW*R.PH);
+}
+function grab(){
+  const{sx,sy,sw,sh}=roiPx();
+  pctx.filter='blur(1px)';pctx.drawImage(vid,sx,sy,sw,sh,0,0,R.PW,R.PH);pctx.filter='none';
+  return pctx.getImageData(0,0,R.PW,R.PH).data;
+}
+function gray(d){const g=new Uint8Array(d.length>>2);for(let i=0,j=0;j<g.length;i+=4,j++)g[j]=(d[i]*2+d[i+1]*5+d[i+2])>>3;return g}
+/* cherche le petit décalage (trépied qui bouge) entre la référence a et l'image b */
+function bestShift(a,b){
+  const W=R.PW,H=R.PH,M=7;
+  let ma=0,mb=0,n=0;for(let i=0;i<a.length;i+=37){ma+=a[i];mb+=b[i];n++}const off=(ma-mb)/n;
+  const sad=(dx,dy)=>{let s=0;for(let y=M;y<H-M;y+=4){const ya=(y+dy)*W,yb=y*W;for(let x=M;x<W-M;x+=4){const v=a[ya+x+dx]-b[yb+x]-off;s+=v<0?-v:v}}return s};
+  let best=[0,0],bs=sad(0,0);
+  for(let dy=-6;dy<=6;dy+=2)for(let dx=-6;dx<=6;dx+=2){const s=sad(dx,dy);if(s<bs){bs=s;best=[dx,dy]}}
+  const[cx,cy]=best;
+  for(let dy=cy-1;dy<=cy+1;dy++)for(let dx=cx-1;dx<=cx+1;dx++){if(Math.abs(dx)>M-1||Math.abs(dy)>M-1)continue;const s=sad(dx,dy);if(s<bs){bs=s;best=[dx,dy]}}
+  return best;
+}
+function means(d){let r=0,g=0,b=0,n=0;for(let i=0;i<d.length;i+=16){r+=d[i];g+=d[i+1];b+=d[i+2];n++}return[r/n,g/n,b/n]}
+function thr(){return 62-5*S.set.sens}
+function minA(){return Math.max(3,Math.round((32-2.6*S.set.sens)*R.PW*R.PH/400000))}
+/* a = image de départ, b = image actuelle ; la luminosité de b est ramenée à celle de a */
+function diffMask(a,b,ma,mb,out,sx=0,sy=0){
+  const T=thr(),gr=ma[0]/(mb[0]||1),gg=ma[1]/(mb[1]||1),gb=ma[2]/(mb[2]||1),W=R.PW,H=R.PH;let n=0;
+  for(let y=0;y<H;y++){
+    const ya=y+sy;
+    for(let x=0;x<W;x++){
+      const j=y*W+x,xa=x+sx;
+      if(ya<0||ya>=H||xa<0||xa>=W){out[j]=0;continue}
+      const i=j*4,k=(ya*W+xa)*4;
+      const dr=Math.abs(a[k]-b[i]*gr),dg=Math.abs(a[k+1]-b[i+1]*gg),db=Math.abs(a[k+2]-b[i+2]*gb);
+      const v=dr>dg?(dr>db?dr:db):(dg>db?dg:db);
+      if(v>T){out[j]=1;n++}else out[j]=0;
+    }
+  }
+  return n;
+}
+function dilate(m,W,H){
+  const o=new Uint8Array(m.length);
+  for(let y=0;y<H;y++){const yw=y*W;for(let x=0;x<W;x++){const p=yw+x;
+    if(m[p]||(x>0&&m[p-1])||(x<W-1&&m[p+1])||(y>0&&m[p-W])||(y<H-1&&m[p+W]))o[p]=1}}
+  return o;
+}
+function findBlobs(mask){
+  const W=R.PW,H=R.PH,N=W*H;
+  const dm=dilate(dilate(mask,W,H),W,H);
+  const lab=new Int32Array(N),st=new Int32Array(N),out=[];let L=0;
+  for(let p=0;p<N;p++){
+    if(!dm[p]||lab[p])continue;
+    L++;let sp=0;st[sp++]=p;lab[p]=L;
+    let area=0,sx=0,sy=0,x0=W,x1=0,y0=H,y1=0;
+    while(sp){
+      const q=st[--sp],x=q%W,y=(q/W)|0;
+      if(mask[q]){area++;sx+=x;sy+=y;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+      if(x>0&&dm[q-1]&&!lab[q-1]){lab[q-1]=L;st[sp++]=q-1}
+      if(x<W-1&&dm[q+1]&&!lab[q+1]){lab[q+1]=L;st[sp++]=q+1}
+      if(y>0&&dm[q-W]&&!lab[q-W]){lab[q-W]=L;st[sp++]=q-W}
+      if(y<H-1&&dm[q+W]&&!lab[q+W]){lab[q+W]=L;st[sp++]=q+W}
+    }
+    if(area)out.push({area,x:sx/area,y:sy/area,x0,x1,y0,y1});
+  }
+  return out.sort((a,b)=>b.area-a.area);
+}
+
+/* ---------- boucle de surveillance (version 3 : on compare à l'image d'avant l'arrivée de la flèche) ---------- */
+const RAD=3; /* tolérance : le sanglier peut bouger de quelques pixels */
+function enterTir(){
+  setupProc();
+  sizeCanvas($('cvTir'),roiPx().sw,roiPx().sh);
+  R.prevY=null;R.prevM=null;R.stable=0;R.cand=null;R.evt=null;
+  if(!R.ref||R.ref.W!==R.PW||R.ref.H!==R.PH)takeRef();
+  R.timer=setInterval(tick,150);
+  wake();syncOpts();render();
+  if(S.set.voice!==false&&R.src==='cam')startVoice(false);
+  if(R.src==='file'&&vid.paused)status('Appuyez sur Lecture pour analyser la vidéo.');
+}
+function takeRef(){R.ref=null;R.state='refwait';R.stable=0;R.cand=null;R.evt=null;R.pend=[];R.armedUntil=0;status("Prise de l'image de référence… restez hors du champ.")}
+function chans(d){
+  const N=d.length>>2,r=new Uint8Array(N),g=new Uint8Array(N),b=new Uint8Array(N),y=new Uint8Array(N);
+  for(let i=0,j=0;j<N;i+=4,j++){r[j]=d[i];g[j]=d[i+1];b[j]=d[i+2];y[j]=(d[i]*2+d[i+1]*5+d[i+2])>>3}
+  return{r,g,b,y};
+}
+/* plus petite et plus grande valeur autour de chaque pixel */
+function minmax(a,W,H,rad){
+  const N=W*H,tn=new Uint8Array(N),tx=new Uint8Array(N),mn=new Uint8Array(N),mx=new Uint8Array(N);
+  for(let y=0;y<H;y++){const o=y*W;for(let x=0;x<W;x++){let lo=255,hi=0;const x1=Math.min(W-1,x+rad);for(let k=Math.max(0,x-rad);k<=x1;k++){const v=a[o+k];if(v<lo)lo=v;if(v>hi)hi=v}tn[o+x]=lo;tx[o+x]=hi}}
+  for(let x=0;x<W;x++){for(let y=0;y<H;y++){let lo=255,hi=0;const y1=Math.min(H-1,y+rad);for(let k=Math.max(0,y-rad);k<=y1;k++){const q=k*W+x;if(tn[q]<lo)lo=tn[q];if(tx[q]>hi)hi=tx[q]}mn[y*W+x]=lo;mx[y*W+x]=hi}}
+  return[mn,mx];
+}
+function setRef(cur,m){
+  const W=R.PW,H=R.PH,c=chans(cur);
+  const[rmn,rmx]=minmax(c.r,W,H,RAD),[gmn,gmx]=minmax(c.g,W,H,RAD),[bmn,bmx]=minmax(c.b,W,H,RAD);
+  R.ref={W,H,c,m,rmn,rmx,gmn,gmx,bmn,bmx,t:performance.now()};
+}
+/* pendant que la nouvelle flèche finit de vibrer, on met à jour la référence seulement autour d'elle */
+function absorb(cur,boxes){
+  const W=R.PW,H=R.PH,B=R.ref,c=B.c;
+  for(const bx of boxes){
+    for(let y=bx.y0;y<=bx.y1;y++)for(let x=bx.x0;x<=bx.x1;x++){const j=y*W+x,i=j*4;c.r[j]=cur[i];c.g[j]=cur[i+1];c.b[j]=cur[i+2];c.y[j]=(cur[i]*2+cur[i+1]*5+cur[i+2])>>3}
+    const x0=Math.max(0,bx.x0-RAD),x1=Math.min(W-1,bx.x1+RAD),y0=Math.max(0,bx.y0-RAD),y1=Math.min(H-1,bx.y1+RAD);
+    for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+      let rn=255,rx=0,gn=255,gx=0,bn=255,bxx=0;
+      for(let v=Math.max(0,y-RAD);v<=Math.min(H-1,y+RAD);v++)for(let u=Math.max(0,x-RAD);u<=Math.min(W-1,x+RAD);u++){const q=v*W+u;
+        const r=c.r[q],g=c.g[q],b=c.b[q];if(r<rn)rn=r;if(r>rx)rx=r;if(g<gn)gn=g;if(g>gx)gx=g;if(b<bn)bn=b;if(b>bxx)bxx=b}
+      const j=y*W+x;B.rmn[j]=rn;B.rmx[j]=rx;B.gmn[j]=gn;B.gmx[j]=gx;B.bmn[j]=bn;B.bmx[j]=bxx;
+    }
+  }
+}
+/* compte les pixels vraiment nouveaux : ni la lumière générale, ni un petit décalage ne comptent */
+function compare(base,cur,mc,cy,bsh){
+  const W=R.PW,H=R.PH,T=thr(),out=R.mask,bm=bsh&&R.anchor?R.anchor.m:null;
+  const[gx,gy]=bestShift(base.c.y,cy);R.shift=[gx,gy];
+  const gr=base.m[0]/(mc[0]||1),gg=base.m[1]/(mc[1]||1),gb=base.m[2]/(mc[2]||1);
+  let n=0;
+  for(let y=0;y<H;y++){
+    const ya=y+gy;
+    for(let x=0;x<W;x++){
+      const j=y*W+x,onB=bm&&bm[j],xa=x+(onB?bsh[0]:gx),yb=onB?y+bsh[1]:ya;
+      if(yb<0||yb>=H||xa<0||xa>=W){out[j]=0;continue}
+      const k=yb*W+xa,i=j*4,r=cur[i]*gr,g=cur[i+1]*gg,b=cur[i+2]*gb;
+      if(r<base.rmn[k]-T||r>base.rmx[k]+T||g<base.gmn[k]-T||g>base.gmx[k]+T||b<base.bmn[k]-T||b>base.bmx[k]+T){out[j]=1;n++}else out[j]=0;
+    }
+  }
+  return n;
+}
+/* suivi du sanglier : s'il recule sous les impacts, les zones le suivent */
+function bodyMask(){
+  const W=R.PW,H=R.PH,m=new Uint8Array(W*H),z=S.zones.body.length>2?S.zones.body:null;
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++)m[y*W+x]=z?(inPoly(z,(x+0.5)/W,(y+0.5)/H)?1:0):1;
+  return m;
+}
+function boarShift(a,b,m){
+  const W=R.PW,H=R.PH,M=17;
+  let sa=0,sb=0,n=0;for(let j=0;j<a.length;j+=13)if(m[j]){sa+=a[j];sb+=b[j];n++}
+  const off=n?(sa-sb)/n:0;
+  const sad=(dx,dy)=>{let s=0,c=0;for(let y=M;y<H-M;y+=4){for(let x=M;x<W-M;x+=4){const j=y*W+x;if(!m[j])continue;const v=a[j]-b[(y+dy)*W+x+dx]-off;s+=v<0?-v:v;c++}}return c?s/c:1e9};
+  let best=[0,0],bs=sad(0,0);
+  for(let dy=-16;dy<=16;dy+=2)for(let dx=-16;dx<=16;dx+=2){const v=sad(dx,dy);if(v<bs){bs=v;best=[dx,dy]}}
+  const[cx,cy]=best;
+  for(let dy=cy-1;dy<=cy+1;dy++)for(let dx=cx-1;dx<=cx+1;dx++){if(Math.abs(dx)>16||Math.abs(dy)>16)continue;const v=sad(dx,dy);if(v<bs){bs=v;best=[dx,dy]}}
+  return best;
+}
+function trackBoar(cy){
+  if(!R.anchor)return;
+  const[dx,dy]=boarShift(R.anchor.y,cy,R.anchor.m);
+  R.zs={dx:dx/R.PW,dy:dy/R.PH};
+}
+function idleStatus(){
+  if(R.armedUntil)soft('Flèche '+(R.pendingN||R.nextN)+' : j’attends la flèche…');
+  else soft(S.set.auto?'Surveillance…':'Prêt. Tirez, puis dites « Tir » (ou appuyez sur Tir).');
+}
+function tick(){
+  if(R.view!=='tir'||!vid.videoWidth||vid.readyState<2)return;
+  if(R.src==='file'){
+    $('seek').value=vid.duration?Math.round(1000*vid.currentTime/vid.duration):0;
+    if(vid.paused)return;
+  }
+  const now=performance.now();
+  const cur=grab(),mc=means(cur),N=R.PW*R.PH,cy=gray(cur);
+  /* l'image bouge-t-elle encore ? */
+  let still=false;
+  if(R.prevY&&R.prevY.length===cy.length){
+    const lp=(R.prevM[0]*2+R.prevM[1]*5+R.prevM[2])/8,lc=(mc[0]*2+mc[1]*5+mc[2])/8,k=lp/(lc||1);let c=0;
+    for(let j=0;j<N;j+=2){const d=R.prevY[j]-cy[j]*k;if(d>16||d<-16)c++}
+    still=c/(N/2)<0.004;
+  }
+  R.prevY=cy;R.prevM=mc;
+  R.stable=still?R.stable+1:0;
+  const steady=R.stable>=4;
+  if(R.armedUntil&&now>R.armedUntil){R.armedUntil=0;noArrow()}
+
+  if(R.state==='refwait'){
+    if(steady){setRef(cur,mc);R.state='run';
+      {const key=JSON.stringify([S.zones,S.roi,R.PW,R.PH]);if(!R.anchor||R.anchor.key!==key){R.anchor={key,y:cy,m:bodyMask()};R.zs={dx:0,dy:0}}}status(S.set.auto?'Image de référence prise. Surveillance continue.':'Image de référence prise. Tirez, puis dites « Tir » (ou appuyez sur Tir).');beep(880,0.08)}
+    else soft("Prise de l'image de référence… j'attends que l'image soit immobile.");
+    return;
+  }
+  /* la flèche qui vient d'arriver finit de vibrer : on suit l'image */
+  if(now<(R.settle||0)){if(steady&&R.settleBoxes)absorb(cur,R.settleBoxes);return}
+
+  if(!R.evt){
+    if(!still){R.evt={t0:now};R.cand=null;return}
+    if(!steady){idleStatus();return}
+    const n0=compare(R.ref,cur,mc,cy);
+    if(n0<minA()){R.blobs=[];if(now-R.ref.t>2000)setRef(cur,mc);idleStatus();return}
+    R.evt={t0:now};R.cand=null;
+  }
+  if(!steady){soft('Mouvement… j’attends que tout soit immobile.');return}
+  const bsh=R.anchor?boarShift(R.ref.c.y,cy,R.anchor.m):null;
+  const n=compare(R.ref,cur,mc,cy,bsh);
+  if(n<minA()){R.evt=null;R.cand=null;R.blobs=[];setRef(cur,mc);idleStatus();return}
+  const bs=findBlobs(R.mask).filter(b=>b.area>=minA());R.blobs=bs;
+  if(!bs.length){R.evt=null;R.cand=null;setRef(cur,mc);idleStatus();return}
+  const big=b=>b.x1-b.x0>0.12*R.PW||b.y1-b.y0>0.12*R.PW;
+  /* « juste après une flèche » : seulement pour un mouvement bref qui suit l'impact */
+  const lb=bs[0],fill=lb.area/((lb.x1-lb.x0+1)*(lb.y1-lb.y0+1));
+  /* changement « en poussière » (pelage décalé), pas un gros objet plein comme une personne */
+  const inGrace=now<(R.grace||0)&&now-R.evt.t0<2500&&fill<0.35;
+  if(n/N>0.05||bs.some(big)){
+    R.cand=null;
+    /* juste après une flèche, le sanglier a pu bouger : on repart de l'image actuelle */
+    if(inGrace){R.evt=null;setRef(cur,mc);idleStatus();return}
+    if(now-R.evt.t0>60000){R.evt=null;setRef(cur,mc);status("L'image a beaucoup changé (lumière ?) : nouvelle image de référence prise.")}
+    else soft('Quelque chose cache la cible… j’attends.');
+    return;
+  }
+  const main=bs[0];
+  if(bs.length>=6&&main.area<3*bs[1].area&&inGrace){R.evt=null;R.cand=null;setRef(cur,mc);idleStatus();return}
+  if(bs.length>=6&&main.area<3*bs[1].area){R.evt=null;R.cand=null;setRef(cur,mc);soft('Petits changements un peu partout (lumière) : référence mise à jour.');return}
+  if(R.cand&&Math.hypot(R.cand.x-main.x,R.cand.y-main.y)<4){R.cand.k++}else{R.cand={x:main.x,y:main.y,k:1}}
+  if(R.cand.k<3){soft('Flèche repérée, je vérifie…');return}
+  const chosen=[main];
+  for(const b of bs.slice(1))if(b.area>=0.6*main.area&&chosen.every(c=>Math.hypot(c.x-b.x,c.y-b.y)>0.05*R.PW))chosen.push(b);
+  R.evt=null;R.cand=null;setRef(cur,mc);R.settle=now+1500;R.grace=now+3500;
+  {const m=Math.round(0.04*R.PW);R.settleBoxes=chosen.map(b=>({x0:Math.max(0,b.x0-m),y0:Math.max(0,b.y0-m),x1:Math.min(R.PW-1,b.x1+m),y1:Math.min(R.PH-1,b.y1+m)}))}
+  if(S.set.debug)console.log('fleches',JSON.stringify(chosen.map(b=>({aire:b.area,l:b.x1-b.x0+1,h:b.y1-b.y0+1,minA:minA(),T:thr()}))));
+  trackBoar(cy);
+  for(const b of chosen)found(b.x/R.PW,b.y/R.PH);
+}
+/* une flèche est vue : comptée tout de suite si on l'attendait, sinon mise de côté jusqu'à « Tir » */
+function found(x,y){
+  const now=performance.now();
+  if(S.set.auto||R.armedUntil){R.armedUntil=0;addArrow(x,y,false);return}
+  R.pend=(R.pend||[]).filter(p=>now-p.t<45000);R.pend.push({x,y,t:now,zs:{...R.zs}});
+  beep(520,0.05);status('Flèche vue. Dites « Tir » (ou appuyez sur Tir) pour la compter.');R.hold=now+3000;
+}
+async function noArrow(){
+  status('Aucune flèche vue.');beep(220,0.25);
+  const zero=await ask("Je n'ai pas vu de flèche arriver. Que faire ?","Compter raté (0)","Rien");
+  if(zero)addMiss();
+}
+
+/* ---------- flèches et score ---------- */
+function curTotal(){return R.arrows.reduce((s,a)=>s+a.p,0)}
+function zscore(x,y,zs){zs=zs||R.zs||{dx:0,dy:0};return score(x-zs.dx,y-zs.dy)}
+function addArrow(rx,ry,manual,zs){
+  zs=zs||{...(R.zs||{dx:0,dy:0})};
+  const x=clamp(rx+(manual?0:S.off.x)),y=clamp(ry+(manual?0:S.off.y));
+  const p=zscore(x,y,zs);
+  const n=R.pendingN||R.nextN;R.pendingN=null;R.nextN=Math.max(R.nextN,n)+1;
+  R.arrows.push({n,p,x,y,rx,ry,manual:!!manual,zs});
+  persistCur();feedback(p);render();
+  status('Flèche '+n+' : '+p+' point'+(p>1?'s':'')+'.');R.hold=performance.now()+3500;
+}
+function addMiss(){
+  const n=R.pendingN||R.nextN;R.pendingN=null;R.nextN=Math.max(R.nextN,n)+1;
+  R.arrows.push({n,p:0,x:null,y:null});R.armedUntil=0;
+  persistCur();feedback(0);render();status('Flèche '+n+' : raté.');
+}
+function undo(){
+  const a=R.arrows.pop();if(!a){status('Rien à annuler.');return}
+  R.nextN=a.n;persistCur();render();beep(330,0.12);status('Flèche '+a.n+' annulée.');
+  if(R.speakOn())speak('Annulé');
+}
+function trigger(n){
+  if(!R.ref){status("J'attends encore l'image de référence.");return}
+  if(n)R.pendingN=n;
+  const now=performance.now();
+  R.pend=(R.pend||[]).filter(p=>now-p.t<45000);
+  if(R.pend.length){const p=R.pend.shift();addArrow(p.x,p.y,false,p.zs);return}
+  R.armedUntil=now+S.set.timeout*1000;
+  beep(660,0.06);status('Flèche '+(R.pendingN||R.nextN)+' : j’attends la flèche…');
+}
+function stopWatch(){R.armedUntil=0;R.pend=[];status('Surveillance arrêtée.')}
+async function newVolley(fromVoice){
+  if(R.arrows.length){
+    curPartie().volees.push({t:Date.now(),arrows:R.arrows.map(a=>({n:a.n,p:a.p})),total:curTotal()});save();
+  }
+  R.arrows=[];R.nextN=1;R.pendingN=null;R.sel=-1;R.mode=null;persistCur();
+  takeRef();render();
+  if(R.speakOn())speak('Nouvelle volée');
+}
+function persistCur(){S.cur=R.arrows;save()}
+R.speakOn=()=>S.set.say&&'speechSynthesis' in window;
+
+function render(){
+  const tot=curTotal();
+  const P=curPartie(),d=curDay();
+  $('sVolley').textContent=tot;$('sVolleyN').textContent=P.volees.length+1;$('sPartieN').textContent=d.parties.length;
+  const all=P.volees.reduce((s,v)=>s+v.total,0)+tot;
+  const nArr=P.volees.reduce((s,v)=>s+v.arrows.length,0)+R.arrows.length;
+  $('sTotal').textContent=all;$('sAvg').textContent=nArr?(all/nArr).toFixed(1):'–';
+  $('chips').innerHTML=R.arrows.map(a=>`<span style="border-color:${PCOL[a.p]}">${a.n} · ${a.p}</span>`).join('');
+  if(R.view==='scores')renderSheets();
+  const sel=R.arrows[R.sel];
+  $('sel').classList.toggle('on',!!sel);
+  if(sel)$('selTxt').textContent=R.mode==='move'?'Touchez la vraie position de la flèche '+sel.n+'.':'Flèche '+sel.n+' : '+sel.p+' points.';
+  $('offTxt').textContent='Calage appliqué aux détections : '+Math.round(S.off.x*1000)/10+' % en largeur, '+Math.round(S.off.y*1000)/10+' % en hauteur ('+S.corr.length+' correction'+(S.corr.length>1?'s':'')+').';
+}
+function drawTir(){
+  const cv=$('cvTir'),c=cv.getContext('2d'),W=cv.width,H=cv.height;
+  const{sx,sy,sw,sh}=roiPx();
+  c.drawImage(vid,sx,sy,sw,sh,0,0,W,H);
+  if(S.set.showZones){c.save();if(R.zs)c.translate(R.zs.dx*W,R.zs.dy*H);drawZoneShapes(c,W,H,2);c.restore()}
+  if(S.set.debug&&R.blobs.length){
+    c.strokeStyle='#00e5ff';c.lineWidth=2;
+    for(const b of R.blobs.slice(0,8))c.strokeRect(b.x0/R.PW*W-3,b.y0/R.PH*H-3,(b.x1-b.x0)/R.PW*W+6,(b.y1-b.y0)/R.PH*H+6);
+  }
+  const rad=Math.max(12,W/40);
+  R.arrows.forEach((a,i)=>{
+    if(a.x==null)return;
+    const X=a.x*W,Y=a.y*H;
+    c.lineWidth=i===R.sel?5:3;c.strokeStyle=PCOL[a.p];c.fillStyle='rgba(0,0,0,.55)';
+    c.beginPath();c.arc(X,Y,rad,0,7);c.fill();c.stroke();
+    c.fillStyle='#fff';c.font=`700 ${Math.round(rad*1.1)}px system-ui,sans-serif`;c.textAlign='center';c.textBaseline='middle';
+    c.fillText(a.n,X,Y+1);
+  });
+  const st=R.state==='refwait'?'#ffd23f':R.armedUntil?'#ff4d3d':'#7cc36b';
+  c.fillStyle=st;c.beginPath();c.arc(W-18,18,10,0,7);c.fill();
+}
+
+/* ---------- corrections à la main ---------- */
+const cvT=$('cvTir');
+cvT.onpointerdown=e=>{
+  const[x,y]=evPos(cvT,e);
+  if(R.mode==='add'){R.mode=null;$('bAdd').classList.remove('on');addArrow(x,y,true);return}
+  if(R.mode==='move'){
+    const a=R.arrows[R.sel];
+    if(a){
+      if(!a.manual&&a.rx!=null){S.corr.push([x-a.rx,y-a.ry]);S.corr=S.corr.slice(-10);
+        S.off={x:S.corr.reduce((s,c)=>s+c[0],0)/S.corr.length,y:S.corr.reduce((s,c)=>s+c[1],0)/S.corr.length};a.manual=true}
+      a.x=x;a.y=y;a.p=zscore(x,y,a.zs);persistCur();feedback(a.p);
+    }
+    R.mode=null;R.sel=-1;render();return;
+  }
+  const r=cvT.getBoundingClientRect();let best=-1,bd=30;
+  R.arrows.forEach((a,i)=>{if(a.x==null)return;const d=Math.hypot(a.x*r.width-(e.clientX-r.left),a.y*r.height-(e.clientY-r.top));if(d<bd){bd=d;best=i}});
+  R.sel=best;render();
+};
+$('bSelMove').onclick=()=>{R.mode='move';render()};
+$('bSelDel').onclick=()=>{if(R.sel>=0){R.arrows.splice(R.sel,1);persistCur()}R.sel=-1;R.mode=null;render()};
+$('bSelClose').onclick=()=>{R.sel=-1;R.mode=null;render()};
+$('bOffReset').onclick=()=>{S.corr=[];S.off={x:0,y:0};save();render()};
+
+/* ---------- boutons du tir ---------- */
+$('bFire').onclick=()=>{audio();trigger(null)};
+$('bUndo').onclick=()=>undo();
+$('bMiss').onclick=()=>{audio();addMiss()};
+$('bAdd').onclick=()=>{R.mode=R.mode==='add'?null:'add';$('bAdd').classList.toggle('on',R.mode==='add');status(R.mode==='add'?'Touchez l’image à l’endroit de la flèche.':'')};
+$('bVolley').onclick=()=>{audio();newVolley()};
+$('bRef').onclick=()=>takeRef();
+$('bCopy').onclick=async()=>{
+  const d=curDay(),lines=['Feuille de scores — '+dayName(d.date)];
+  d.parties.forEach((P,pi)=>{
+    const vs=P.volees.slice();if(pi===d.parties.length-1&&R.arrows.length)vs.push({arrows:R.arrows,total:curTotal(),now:true});
+    if(!vs.length)return;
+    lines.push('','Partie '+(pi+1)+' : '+vs.reduce((s,v)=>s+v.total,0)+' points');
+    vs.forEach((v,i)=>lines.push('  Volée '+(i+1)+(v.now?' (en cours)':'')+' : '+v.arrows.map(a=>a.p).join(' · ')+' = '+v.total));
+    const c=counts(vs);lines.push('  '+PTS.map(p=>c[p]+' × '+p).join(', '));
+  });
+  try{await navigator.clipboard.writeText(lines.join('\n'));status('Feuille copiée.')}catch(e){status('Copie impossible sur ce téléphone.')}
+};
+$('bNewSession').onclick=async()=>{
+  if(await ask('Effacer toutes les feuilles de scores, tous les jours compris ?','Effacer','Annuler')){S.days=[];R.arrows=[];R.nextN=1;persistCur();render();renderSheets()}
+};
+function newPartie(){
+  if(R.arrows.length)newVolley();else takeRef();
+  curDay().parties.push({volees:[]});save();render();
+  status('Partie '+curDay().parties.length+' commencée.');R.hold=performance.now()+3000;
+  if(R.speakOn())speak('Nouvelle partie');
+}
+$('bPartie').onclick=()=>{audio();newPartie()};
+$('bPartie2').onclick=()=>{newPartie();renderSheets()};
+$('bSheet').onclick=()=>go('scores');
+function dayName(k){const[y,m,d]=k.split('-').map(Number);try{return new Date(y,m-1,d).toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'})}catch(e){return k}}
+function counts(vs){const c={11:0,10:0,8:0,5:0,0:0};for(const v of vs)for(const a of v.arrows)if(a.p in c)c[a.p]++;return c}
+function renderSheets(){
+  const today=dayKey(),days=S.days.slice().reverse();
+  if(!days.length&&!R.arrows.length){$('sheets').innerHTML='<p class="mute">Aucune volée pour le moment.</p>';return}
+  $('sheets').innerHTML=days.map(d=>{
+    const isToday=d.date===today;
+    const parts=d.parties.map((P,pi)=>{
+      const vs=P.volees.slice();if(isToday&&pi===d.parties.length-1&&R.arrows.length)vs.push({arrows:R.arrows,total:curTotal(),now:true});
+      if(!vs.length)return '';
+      const c=counts(vs),tot=vs.reduce((s,v)=>s+v.total,0),n=vs.reduce((s,v)=>s+v.arrows.length,0);
+      const rows=vs.map((v,i)=>{const cc=counts([v]);return `<tr class="${v.now?'now':''}"><td>${i+1}${v.now?'*':''}</td><td class="det">${v.arrows.map(a=>a.p).join(' · ')}</td>${PTS.map(p=>`<td>${cc[p]||''}</td>`).join('')}<td><b>${v.total}</b></td></tr>`}).join('');
+      return `<div class="sheet"><h3>Partie ${pi+1} : ${tot} points <span class="mute">(${n} flèches, moyenne ${(n?tot/n:0).toFixed(1)})</span></h3>
+        <div class="scroll"><table><thead><tr><th>Volée</th><th style="text-align:left">Flèches</th>${PTS.map(p=>`<th style="color:${PCOL[p]}">${p}</th>`).join('')}<th>Total</th></tr></thead>
+        <tbody>${rows}</tbody><tfoot><tr><td>Total</td><td></td>${PTS.map(p=>`<td>${c[p]}</td>`).join('')}<td>${tot}</td></tr></tfoot></table></div></div>`;
+    }).join('');
+    const allv=d.parties.flatMap((P,pi)=>P.volees.concat(isToday&&pi===d.parties.length-1&&R.arrows.length?[{arrows:R.arrows,total:curTotal()}]:[]));
+    const c=counts(allv),tot=allv.reduce((s,v)=>s+v.total,0);
+    return `<details class="card" ${isToday?'open':''}><summary><span class="dayhead" style="width:100%"><span>${dayName(d.date)}</span><span>${tot} points</span></span></summary>
+      <div class="counts">${PTS.map(p=>`<span style="border-color:${PCOL[p]}">${c[p]} × ${p}</span>`).join('')}</div>${parts||'<p class="mute">Aucune volée.</p>'}${isToday&&R.arrows.length?'<p class="mute">* volée en cours</p>':''}</details>`;
+  }).join('');
+}
+$('bPlay').onclick=()=>{audio();if(vid.paused){vid.play();$('bPlay').textContent='Pause'}else{vid.pause();$('bPlay').textContent='Lecture'}};
+$('bSpeed').onclick=()=>{const r=vid.playbackRate>=2?1:2;vid.playbackRate=r;$('bSpeed').textContent='Vitesse ×'+r};
+$('seek').oninput=e=>{if(vid.duration){vid.currentTime=vid.duration*e.target.value/1000;R.prev=null;R.stable=0}};
+vid.onended=()=>{$('bPlay').textContent='Lecture';if(R.view==='tir')status('Fin de la vidéo.')};
+
+document.addEventListener('keydown',e=>{
+  if(R.view!=='tir'||$('dlg').classList.contains('on'))return;
+  if(e.target.tagName==='INPUT'&&e.target.type!=='checkbox'&&e.target.type!=='range')return;
+  if(['ArrowRight','ArrowDown','PageDown',' ','Enter'].includes(e.key)){e.preventDefault();audio();trigger(null)}
+  else if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){e.preventDefault();audio();newVolley()}
+  else if(e.key==='Backspace'){e.preventDefault();undo()}
+});
+
+/* ---------- réglages ---------- */
+function syncOpts(){
+  $('optAuto').checked=S.set.auto;$('optZones').checked=S.set.showZones;$('optDebug').checked=S.set.debug;$('optSay').checked=S.set.say;
+  $('optSens').value=S.set.sens;$('sensV').textContent=S.set.sens+' / 10';
+  $('optTime').value=S.set.timeout;$('timeV').textContent=S.set.timeout;
+  $('bFire').disabled=S.set.auto;
+}
+$('optAuto').onchange=e=>{S.set.auto=e.target.checked;save();R.armedUntil=0;syncOpts()};
+$('optZones').onchange=e=>{S.set.showZones=e.target.checked;save()};
+$('optDebug').onchange=e=>{S.set.debug=e.target.checked;save()};
+$('optSay').onchange=e=>{S.set.say=e.target.checked;save()};
+$('optSens').oninput=e=>{S.set.sens=+e.target.value;save();syncOpts()};
+$('optTime').oninput=e=>{S.set.timeout=+e.target.value;save();syncOpts()};
+
+/* ---------- sons ---------- */
+let AC=null;const custom={};
+function audio(){
+  try{if(!AC){const C=window.AudioContext||window.webkitAudioContext;AC=new C();loadSounds()}if(AC.state==='suspended')AC.resume()}catch(e){}
+  return AC;
+}
+function env(g,t0,dur,vol){g.gain.setValueAtTime(0.0001,t0);g.gain.exponentialRampToValueAtTime(vol,t0+0.03);g.gain.setValueAtTime(vol,t0+dur*0.7);g.gain.exponentialRampToValueAtTime(0.0001,t0+dur)}
+function beep(f,dur){const c=audio();if(!c)return;const t=c.currentTime,o=c.createOscillator(),g=c.createGain();o.type='sine';o.frequency.value=f;env(g,t,dur,0.3);o.connect(g).connect(c.destination);o.start(t);o.stop(t+dur+0.05)}
+function note(t0,f,dur,type,vol){const c=AC,o=c.createOscillator(),g=c.createGain();o.type=type;o.frequency.value=f;env(g,t0,dur,vol);o.connect(g).connect(c.destination);o.start(t0);o.stop(t0+dur+0.05)}
+function squeal(t0,dur){
+  const c=AC,o=c.createOscillator(),lfo=c.createOscillator(),lg=c.createGain(),bp=c.createBiquadFilter(),g=c.createGain();
+  o.type='sawtooth';lfo.frequency.value=17;lg.gain.value=110;lfo.connect(lg).connect(o.frequency);
+  o.frequency.setValueAtTime(650,t0);o.frequency.linearRampToValueAtTime(1450,t0+dur*0.3);o.frequency.linearRampToValueAtTime(850,t0+dur);
+  bp.type='bandpass';bp.frequency.value=1700;bp.Q.value=1.2;env(g,t0,dur,0.6);
+  o.connect(bp).connect(g).connect(c.destination);o.start(t0);lfo.start(t0);o.stop(t0+dur+0.05);lfo.stop(t0+dur+0.05);
+}
+function grunt(t0,dur){
+  const c=AC,o=c.createOscillator(),trem=c.createOscillator(),tg=c.createGain(),lp=c.createBiquadFilter(),g=c.createGain(),amp=c.createGain();
+  o.type='sawtooth';o.frequency.setValueAtTime(110,t0);o.frequency.linearRampToValueAtTime(78,t0+dur);
+  trem.frequency.value=24;tg.gain.value=0.45;amp.gain.value=0.55;trem.connect(tg).connect(amp.gain);
+  lp.type='lowpass';lp.frequency.value=700;lp.Q.value=4;env(g,t0,dur,0.9);
+  o.connect(lp).connect(amp).connect(g).connect(c.destination);o.start(t0);trem.start(t0);o.stop(t0+dur+0.05);trem.stop(t0+dur+0.05);
+}
+function synth(p){
+  const c=audio();if(!c)return 0;const t=c.currentTime+0.02;
+  if(p===11){squeal(t,0.7);[523,659,784,1047].forEach((f,i)=>note(t+0.75+i*0.11,f,0.2,'triangle',0.35));return 1.3}
+  if(p===10){squeal(t,0.6);return 0.7}
+  if(p===8){squeal(t,0.35);return 0.45}
+  if(p===5){grunt(t,0.55);setTimeout(()=>{if(AC)grunt(AC.currentTime,0.4)},600);return 1.1}
+  note(t,392,0.25,'triangle',0.35);note(t+0.25,262,0.45,'triangle',0.35);return 0.75;
+}
+function play(p){
+  const c=audio();if(!c)return 0;
+  if(custom[p]){const s=c.createBufferSource();s.buffer=custom[p];s.connect(c.destination);s.start();return custom[p].duration}
+  return synth(p);
+}
+function feedback(p){const d=play(p);if(R.speakOn())setTimeout(()=>speak(WORD[p]),Math.round(d*1000)+100)}
+function speak(t){
+  try{const u=new SpeechSynthesisUtterance(t);u.lang='fr-FR';u.rate=1.05;
+    u.onstart=()=>{R.speaking=true};u.onend=u.onerror=()=>{setTimeout(()=>{R.speaking=false},400)};
+    speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}
+}
+function speakScore(){const t=curTotal(),all=$('sTotal').textContent;speak('Volée : '+t+' points. Partie : '+all+' points.')}
+
+/* sons personnels, gardés dans le téléphone (IndexedDB) */
+function idb(){return new Promise((res,rej)=>{try{const r=indexedDB.open('cibleSonore',1);r.onupgradeneeded=()=>r.result.createObjectStore('sons');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}catch(e){rej(e)}})}
+async function idbDo(mode,fn){const db=await idb();return new Promise((res,rej)=>{const t=db.transaction('sons',mode);const st=t.objectStore('sons');const q=fn(st);t.oncomplete=()=>res(q&&q.result);t.onerror=()=>rej(t.error)})}
+async function loadSounds(){
+  for(const p of PTS){try{const buf=await idbDo('readonly',st=>st.get(String(p)));if(buf&&AC){custom[p]=await AC.decodeAudioData(buf.slice(0));markSound(p)}}catch(e){}}
+}
+function markSound(p){const el=$('sn'+p);if(el)el.textContent=custom[p]?'son personnel':'son de synthèse'}
+$('sounds').innerHTML=PTS.map(p=>`<div class="row" style="margin:8px 0;border-top:1px solid var(--line);padding-top:8px">
+  <b style="flex:1 1 100%">${SNAME[p]} <span class="mute" id="sn${p}">son de synthèse</span></b>
+  <button data-test="${p}">Écouter</button>
+  <label class="row" style="min-height:44px"><input type="file" accept="audio/*" data-file="${p}" aria-label="Choisir un son pour ${SNAME[p]}"></label>
+  <button data-del="${p}">Son de synthèse</button></div>`).join('');
+$('sounds').onclick=async e=>{
+  const t=e.target.closest('button');if(!t)return;audio();
+  if(t.dataset.test)play(+t.dataset.test);
+  if(t.dataset.del){const p=+t.dataset.del;delete custom[p];try{await idbDo('readwrite',st=>st.delete(String(p)))}catch(e){}markSound(p)}
+};
+$('sounds').onchange=async e=>{
+  const p=e.target.dataset.file;if(p==null)return;const f=e.target.files[0];if(!f)return;
+  const c=audio();
+  try{const buf=await f.arrayBuffer();custom[p]=await c.decodeAudioData(buf.slice(0));markSound(p);play(+p);
+    try{await idbDo('readwrite',st=>st.put(buf,String(p)))}catch(err){status('Son utilisé pour cette fois, mais pas enregistré dans le téléphone.')}}
+  catch(err){info('Ce fichier son ne peut pas être lu. Essayez un MP3 ou un WAV.')}
+};
+
+/* ---------- commande vocale ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null;
+const NUM={un:1,une:1,deux:2,trois:3,quatre:4,cinq:5,six:6,sept:7,huit:8,neuf:9,dix:10,onze:11,douze:12};
+function norm(s){return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')}
+function handleVoice(alts){
+  if(R.speaking)return;
+  const t=norm(alts.join(' | '));
+  $('heard').textContent='Entendu : « '+alts[0].trim()+' »';
+  if(/nouvelle partie|partie/.test(t))return newPartie();
+  if(/nouvelle|volee/.test(t))return newVolley(true);
+  if(/annul/.test(t))return undo();
+  if(/score|total/.test(t))return speakScore();
+  if(/\brate\b|manque/.test(t))return addMiss();
+  if(/stop|arrete/.test(t))return stopWatch();
+  const m=t.match(/\b(?:tir|tirs|tire|tires|tiree|tirer|tyr|top)\b\s*(?:numero\s*)?(\d+|[a-z]+)?/);
+  if(m){const n=m[1]?(parseInt(m[1],10)||NUM[m[1]]||null):null;return trigger(n)}
+}
+function updVoice(){$('bVoice').textContent='Voix : '+(R.listening?'oui':'non');$('bVoice').classList.toggle('on',R.listening)}
+$('bVoice').onclick=()=>{
+  audio();
+  if(R.listening){R.listening=false;S.set.voice=false;save();try{rec&&rec.stop()}catch(e){}updVoice();status('Voix éteinte.');return}
+  S.set.voice=true;save();startVoice(true);
+};
+function startVoice(loud){
+  if(R.listening)return;
+  if(!SR){if(loud)info("La commande vocale n'est pas disponible dans ce navigateur. Utilisez Chrome.");return}
+  if(!window.isSecureContext){if(loud)info("La commande vocale demande une adresse en https://.");return}
+  rec=new SR();rec.lang='fr-FR';rec.continuous=true;rec.interimResults=false;rec.maxAlternatives=3;
+  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){if(!e.results[i].isFinal)continue;handleVoice(Array.from(e.results[i]).map(a=>a.transcript))}};
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){R.listening=false;updVoice();info("Le micro est refusé. Autorisez le micro pour cette page dans Chrome.")}};
+  rec.onend=()=>{if(R.listening)setTimeout(()=>{try{rec.start()}catch(e){}},250)};
+  try{rec.start();R.listening=true}catch(e){}
+  updVoice();if(loud)status('Je vous écoute : dites « Tir » à chaque flèche tirée.');
+}
+
+/* ---------- écran allumé ---------- */
+async function wake(){try{if(navigator.wakeLock&&!R.wake){R.wake=await navigator.wakeLock.request('screen');R.wake.addEventListener('release',()=>{R.wake=null})}}catch(e){}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&R.view==='tir')wake()});
+
+/* ---------- dessin continu ---------- */
+function frame(){
+  if(vid.videoWidth&&vid.readyState>=2){
+    if(R.view==='cadre')drawCadre();
+    else if(R.view==='tir')drawTir();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.addEventListener('resize',()=>{
+  if(!vid.videoWidth)return;
+  if(R.view==='cadre'){sizeCanvas(cvC,vid.videoWidth,vid.videoHeight);if(R.src==='cam')setTimeout(camInfo,300)}
+  if(R.view==='zones'){sizeCanvas(cvZ,roiPx().sw,roiPx().sh);drawZonesView()}
+  if(R.view==='tir')sizeCanvas($('cvTir'),roiPx().sw,roiPx().sh);
+});
+
+/* point d'entrée pour les tests */
+window.__cible={S,R,go,trigger,newVolley,newPartie,score,takeRef,handleVoice};
+
+syncOpts();render();go('source');
+}
+</script>
+</body>
+</html>
